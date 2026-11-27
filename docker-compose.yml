@@ -1,0 +1,11 @@
+# GramArogya AI - docker-compose
+# One-command deployment: docker-compose up --build
+services:
+  gramarogya:
+    build: .
+    container_name: gramarogya
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    environment:
+      - PYTHONPATH=/app
