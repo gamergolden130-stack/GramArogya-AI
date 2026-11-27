@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GramArogya AI - Triage Assistant</title>
+<style>
+  :root { --brand: #0b7a4b; --bg: #f6f9f7; --card: #ffffff; --text: #1c2b24; --muted: #5c6f64; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { background: var(--brand); color: #fff; padding: 1rem 1.25rem; }
+  header h1 { margin: 0; font-size: 1.3rem; }
+  header p { margin: .25rem 0 0; font-size: .85rem; opacity: .9; }
+  main { max-width: 720px; margin: 0 auto; padding: 1.25rem; }
+  .card { background: var(--card); border: 1px solid #e2ebe5; border-radius: 12px; padding: 1.25rem; margin-bottom: 1rem; }
+  label { display: block; font-size: .85rem; font-weight: 600; margin-bottom: .35rem; color: var(--muted); }
+  textarea, input, select { width: 100%; padding: .6rem .7rem; border: 1px solid #cfdcd4; border-radius: 8px; font-size: 1rem; background: #fff; }
+  textarea { min-height: 90px; resize: vertical; }
+  .row { display: flex; gap: .75rem; }
+  .row > div { flex: 1; }
+  button { background: var(--brand); color: #fff; border: 0; border-radius: 8px; padding: .7rem 1.2rem; font-size: 1rem; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: wait; }
+  .tier { display: inline-block; padding: .15rem .6rem; border-radius: 999px; font-weight: 700; font-size: .8rem; }
+  .tier-RED { background: #ffe1e1; color: #a10f0f; }
+  .tier-ORANGE { background: #ffe9cf; color: #a35a00; }
+  .tier-YELLOW { background: #fff6c7; color: #8a6d00; }
+  .tier-GREEN { background: #d9f5e3; color: #0b6b37; }
+  .hidden { display: none; }
+  ul { margin: .4rem 0; padding-left: 1.1rem; }
+  li { margin-bottom: .25rem; }
+  .disclaimer { font-size: .78rem; color: var(--muted); margin-top: .75rem; }
+  .err { color: #a10f0f; font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>GramArogya AI</h1>
+  <p>Voice-first, offline-first triage assistant for rural health workers. No API keys, no internet needed for triage.</p>
+</header>
+<main>
+  <section class="card">
+    <label for="complaint">Symptoms (Hindi / Hinglish / English)</label>
+    <textarea id="complaint" placeholder="e.g. tez bukhar aur saans nahi aa rahi"></textarea>
+    <div class="row">
+      <div><label for="age">Age (years)</label><input id="age" type="number" min="0" placeholder="30"></div>
+      <div><label for="sex">Sex</label>
+        <select id="sex"><option value="">-</option><option value="M">M</option><option value="F">F</option><option value="O">O</option></select>
+      </div>
+    </div>
+    <div class="row">
+      <div><label for="temp">Temp (F)</label><input id="temp" type="number" step="0.1" placeholder="103.5"></div>
+      <div><label for="spo2">SpO2 (%)</label><input id="spo2" type="number" placeholder="88"></div>
+      <div><label for="hr">Heart rate</label><input id="hr" type="number" placeholder="120"></div>
+    </div>
+    <p><button id="run">Run Triage</button></p>
+  </section>
+
+  <section class="card hidden" id="result-card">
+    <p><span id="tier" class="tier"></span> <strong id="headline"></strong></p>
+    <p>Score: <strong id="score"></strong> - <span id="engine"></span></p>
+    <div id="flags-box"><label>Red flags</label><ul id="flags"></ul></div>
+    <div><label>Reasoning</label><ul id="reasoning"></ul></div>
+    <div><label>Recommended actions</label><ul id="actions"></ul></div>
+    <div><label>Differential considerations</label><ul id="differential"></ul></div>
+    <p id="facility"></p>
+    <p class="disclaimer" id="disclaimer"></p>
+  </section>
+</main>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function list(ul, items) {
+    ul.innerHTML = "";
+    (items || []).forEach(function (t) {
+      var li = document.createElement("li");
+      li.textContent = t;
+      ul.appendChild(li);
+    });
+  }
+  $("run").addEventListener("click", function () {
+    var btn = this;
+    var complaint = $("complaint").value.trim();
+    if (!complaint) { $("complaint").focus(); return; }
+    var vitals = {};
+    ["temp", "spo2", "hr"].forEach(function (k) {
+      var v = $(k).value;
+      if (v !== "") vitals[k] = Number(v);
+    });
+    var body = {
+      complaint: complaint,
+      age: $("age").value === "" ? null : Number($("age").value),
+      sex: $("sex").value || null,
+      vitals: Object.keys(vitals).length ? vitals : null
+    };
+    btn.disabled = true; btn.textContent = "Checking...";
+    fetch("/triage", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    })
+      .then(function (r) { if (!r.ok) throw new Error("Server error " + r.status); return r.json(); })
+      .then(function (d) {
+        $("result-card").classList.remove("hidden");
+        var tier = $("tier");
+        tier.textContent = d.tier;
+        tier.className = "tier tier-" + d.tier;
+        $("headline").textContent = d.headline;
+        $("score").textContent = d.score + " / " + d.max_score;
+        $("engine").textContent = d.engine;
+        list($("flags"), d.red_flags);
+        $("flags-box").className = d.red_flags.length ? "" : "hidden";
+        list($("reasoning"), d.reasoning);
+        list($("actions"), d.recommended_actions);
+        list($("differential"), d.differential);
+        $("facility").textContent = d.referral_facility ? "Refer to: " + d.referral_facility : "";
+        $("disclaimer").textContent = d.disclaimer;
+        $("result-card").scrollIntoView({ behavior: "smooth" });
+      })
+      .catch(function (e) {
+        $("result-card").classList.remove("hidden");
+        $("result-card").innerHTML = '<p class="err">Could not run triage: ' + e.message + '</p>';
+      })
+      .finally(function () { btn.disabled = false; btn.textContent = "Run Triage"; });
+  });
+})();
+</script>
+</body>
+</html>
