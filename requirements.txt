@@ -1,0 +1,4 @@
+# GramArogya AI runtime dependencies
+fastapi
+uvicorn
+pydantic
